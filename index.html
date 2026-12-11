@@ -557,6 +557,15 @@ async function dbRun(mode, fn) {
   const db = await dbOpen();
   return new Promise((res, rej) => { const tx = db.transaction('parts', mode), q = fn(tx.objectStore('parts')); tx.oncomplete = () => res(q && q.result); tx.onerror = () => rej(tx.error); });
 }
+// Gemeinsamer Speicher: Skilllabs-Drive ueber dasselbe Apps Script wie der Kalender (Hochladen/Loeschen mit Buchungs-PIN)
+const REMOTE = !!CAL_URL && CAL_URL !== 'demo';
+function bufToB64(buf) {
+  const u8 = new Uint8Array(buf); let s = '';
+  for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+const expoGet = async q => (await fetch(CAL_URL + '?' + q, { redirect: 'follow' })).json();
+const expoPost = async p => (await fetch(CAL_URL, { method: 'POST', redirect: 'follow', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(p) })).json();
 const dbPut = rec => dbRun('readwrite', s => s.put(rec));
 const dbDel = id => dbRun('readwrite', s => s.delete(id));
 const dbAll = () => dbRun('readonly', s => s.getAll());
@@ -590,18 +599,30 @@ function placePart(rec, buffer) {
   rec.mesh = mesh; parts.push(rec); partsVer++;
   renderer.shadowMap.needsUpdate = true;
 }
-async function removePart(id) {
+async function removePart(id, pin) {
   const i = parts.findIndex(p => p.id === id); if (i < 0) return;
+  if (REMOTE) {
+    const r = await expoPost({ action: 'delete', pin, id });
+    if (!r.ok) throw new Error(r.fehler || 'Löschen fehlgeschlagen.');
+  }
   const rec = parts[i]; parts.splice(i, 1);
   scene.remove(rec.mesh); rec.mesh.geometry.dispose(); rec.mesh.material.dispose();
   for (const arr of [devices[rec.shelf].meshes, pickables]) { const k = arr.indexOf(rec.mesh); if (k >= 0) arr.splice(k, 1); }
   slotInfo(rec.shelf, rec.slot).objs.forEach(o => { o.visible = true; });
   partsVer++; renderer.shadowMap.needsUpdate = true;
-  try { await dbDel(id); } catch (e) { console.warn(e); }
+  if (!REMOTE) { try { await dbDel(id); } catch (e) { console.warn(e); } }
 }
-async function addStl(shelf, name, author, color, buffer, save = true) {
+async function addStl(shelf, name, author, color, buffer, save = true, pin = '') {
   if (!isShelf(shelf) || !devices[shelf]) throw new Error('Unbekanntes Regal.');
-  if (buffer.byteLength > STL_MAX_MB * 1048576) throw new Error(`Die Datei ist größer als ${STL_MAX_MB} MB.`);
+  const maxMb = REMOTE ? 8 : STL_MAX_MB;
+  if (buffer.byteLength > maxMb * 1048576) throw new Error(`Die Datei ist größer als ${maxMb} MB.`);
+  if (REMOTE) {
+    stlLoader.parse(buffer);              // erst pruefen, ob die Datei lesbar ist
+    const r = await expoPost({ action: 'upload', pin, shelf, name: String(name || 'Bauteil').slice(0, 60), author: String(author || '').slice(0, 60), color, data: bufToB64(buffer) });
+    if (!r.ok) throw new Error(r.fehler || 'Hochladen fehlgeschlagen.');
+    placePart(r.teil, buffer);
+    return '';
+  }
   const used = new Set(parts.filter(p => p.shelf === shelf).map(p => p.slot));
   const slot = [8, 9, 10, 11, 12, 13, 14, 15, 4, 5, 6, 7, 0, 1, 2, 3].find(s => !used.has(s));   // zuerst auf Augenhoehe
   if (slot === undefined) throw new Error('Dieses Regal ist voll (16 Plätze).');
@@ -611,6 +632,20 @@ async function addStl(shelf, name, author, color, buffer, save = true) {
   return '';
 }
 async function restoreParts() {
+  if (REMOTE) {
+    try {
+      const j = await expoGet('action=parts');
+      for (const t of (j.ok && j.teile) || []) {
+        try {
+          if (!devices[t.shelf] || !(t.slot >= 0 && t.slot < SLOTS)) continue;
+          const d = await expoGet('action=part&id=' + encodeURIComponent(t.id));
+          if (d.ok) placePart(t, b64ToBuffer(d.data));
+          if (pinned && isShelf(pinned)) showCard(pinned, null);
+        } catch (e) { console.warn('Bauteil nicht ladbar:', t.name, e); }
+      }
+    } catch (e) { console.warn('Ausstellung nicht erreichbar:', e); }
+    return;
+  }
   let all = []; try { all = await dbAll(); } catch (e) { console.warn(e); }
   for (const r of all || []) {
     try { if (devices[r.shelf] && r.slot < SLOTS) placePart({ id: r.id, shelf: r.shelf, slot: r.slot, name: r.name, author: r.author, color: r.color }, r.data); }
@@ -631,17 +666,19 @@ function expoHtml(id, withForm) {
     <div class="w"><label for="st_n">Name des Bauteils</label><input id="st_n" name="n" maxlength="60" placeholder="wird aus dem Dateinamen übernommen"></div>
     <div><label for="st_a">Konstruiert von</label><input id="st_a" name="a" maxlength="60" value="${esc(author)}"></div>
     <div><label for="st_c">Farbe</label><input id="st_c" name="c" type="color" value="#3b6fd4"></div>
+    ${REMOTE ? '<div class="w"><label for="st_p">Buchungs-PIN (zum Hochladen und Entfernen)</label><input id="st_p" name="p" type="password" inputmode="numeric" maxlength="12" autocomplete="off" required></div>' : ''}
     <button type="submit">STL ins Regal stellen</button>
-    <div class="msg ${expoMsg ? (expoMsg.ok ? 'ok' : 'bad') : ''}" role="status">${expoMsg ? esc(expoMsg.text) : 'Gespeichert wird im Browser dieses Rechners.'}</div>
+    <div class="msg ${expoMsg ? (expoMsg.ok ? 'ok' : 'bad') : ''}" role="status">${expoMsg ? esc(expoMsg.text) : (REMOTE ? 'Gespeichert wird im Skilllabs-Drive – sichtbar für alle Besucher.' : 'Gespeichert wird im Browser dieses Rechners.')}</div>
   </form>`;
   return h + '</div>';
 }
-async function uploadFiles(id, files, name, author, color) {
+async function uploadFiles(id, files, name, author, color, pin = '') {
   let ok = 0, last = '';
+  if (REMOTE && !pin) { expoMsg = { ok: false, text: 'Bitte zuerst die Buchungs-PIN eingeben.' }; partsVer++; if (pinned === id) showCard(id, null); return; }
   for (const f of files) {
     if (!/\.stl$/i.test(f.name)) { expoMsg = { ok: false, text: `„${f.name}“ ist keine STL-Datei.` }; continue; }
     try {
-      const hint = await addStl(id, (files.length === 1 && name) || f.name.replace(/\.stl$/i, ''), author, color, await f.arrayBuffer());
+      const hint = await addStl(id, (files.length === 1 && name) || f.name.replace(/\.stl$/i, ''), author, color, await f.arrayBuffer(), true, pin);
       ok++; last = hint;
     } catch (e) { expoMsg = { ok: false, text: e.message || 'Datei konnte nicht gelesen werden.' }; }
   }
@@ -650,13 +687,18 @@ async function uploadFiles(id, files, name, author, color) {
 }
 function bindExpo(id) {
   if (!isShelf(id)) return;
-  card.querySelectorAll('button[data-del]').forEach(b => { b.onclick = async () => { await removePart(b.dataset.del); expoMsg = null; if (pinned === id) showCard(id, null); }; });
+  card.querySelectorAll('button[data-del]').forEach(b => { b.onclick = async () => {
+    const pf = document.getElementById('st_p'), pin = pf ? pf.value : '';
+    if (REMOTE && !pin) { expoMsg = { ok: false, text: 'Zum Entfernen bitte die Buchungs-PIN eingeben.' }; }
+    else { try { b.disabled = true; await removePart(b.dataset.del, pin); expoMsg = { ok: true, text: 'Bauteil entfernt.' }; } catch (e) { expoMsg = { ok: false, text: e.message }; } }
+    partsVer++; if (pinned === id) { showCard(id, null); const np = document.getElementById('st_p'); if (np && pin) np.value = pin; }
+  }; });
   const f = document.getElementById('st'); if (!f) return;
   f.onsubmit = async (ev) => {
     ev.preventDefault();
     const btn = f.querySelector('button[type=submit]'); btn.disabled = true; btn.textContent = 'Wird geladen …';
     try { localStorage.setItem('cam_name', f.a.value.trim()); } catch (e) {}
-    await uploadFiles(id, [...f.f.files], f.n.value.trim(), f.a.value.trim(), f.c.value);
+    await uploadFiles(id, [...f.f.files], f.n.value.trim(), f.a.value.trim(), f.c.value, f.p ? f.p.value : '');
   };
 }
 addEventListener('dragover', (e) => { if (pinned && isShelf(pinned)) e.preventDefault(); });
@@ -664,7 +706,7 @@ addEventListener('drop', (e) => {
   if (!(pinned && isShelf(pinned)) || !e.dataTransfer || !e.dataTransfer.files.length) return;
   e.preventDefault();
   const f = document.getElementById('st');
-  uploadFiles(pinned, [...e.dataTransfer.files], '', f ? f.a.value.trim() : '', f ? f.c.value : '#3b6fd4');
+  uploadFiles(pinned, [...e.dataTransfer.files], '', f ? f.a.value.trim() : '', f ? f.c.value : '#3b6fd4', f && f.p ? f.p.value : '');
 });
 window.__cam.addStl = addStl; window.__cam.parts = parts;
 
