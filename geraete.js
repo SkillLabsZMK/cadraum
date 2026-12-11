@@ -117,30 +117,30 @@ window.CAM_GERAETE = {
     text: "Zwei Waschgeräte im Abzug für Teile aus dem Form 3B. Die Bauplattform wird eingehängt, die Teile werden automatisch gewaschen und anschließend aus dem Bad gehoben.",
     punkte: []
   },
-  // Ausstellungsraum: ein Regal pro Semester. Texte und Bauteile sind Beispiele.
-  regal_sose25: {
-    name: "SoSe 2025",
+  // Ausstellungsraum: ein Regal pro Wintersemester (der Kurs laeuft seit WiSe 2024/25).
+  regal_wise2425: {
+    name: "WiSe 2024/25",
     kategorie: "Ausstellung · Kursbauteile",
-    text: "Regal mit Bauteilen, die im Sommersemester 2025 im Kurs konstruiert wurden. Die gezeigten Teile sind Platzhalter, bis die echten STL-Dateien eingeladen sind.",
-    punkte: ["Beispiele: Schraube, Körper, Rändelknopf, Hülse"]
+    text: "Regal für die Bauteile, die im Wintersemester 2024/25 im Kurs AMMed konstruiert wurden – dem ersten Durchgang des Kurses.",
+    punkte: ["Bauteile als STL hochladen: Regal anklicken", "Mehrteilige Bauteile: alle STL-Dateien zusammen auswählen"]
   },
   regal_wise2526: {
     name: "WiSe 2025/26",
     kategorie: "Ausstellung · Kursbauteile",
-    text: "Regal mit Bauteilen aus dem Wintersemester 2025/26. Die gezeigten Teile sind Platzhalter, bis die echten STL-Dateien eingeladen sind.",
-    punkte: ["Beispiele: Schraube, Körper, Rändelknopf, Hülse"]
-  },
-  regal_sose26: {
-    name: "SoSe 2026",
-    kategorie: "Ausstellung · Kursbauteile",
-    text: "Regal mit Bauteilen aus dem Sommersemester 2026. Die gezeigten Teile sind Platzhalter, bis die echten STL-Dateien eingeladen sind.",
-    punkte: ["Beispiele: Schraube, Körper, Rändelknopf, Hülse"]
+    text: "Regal für die Bauteile, die im Wintersemester 2025/26 im Kurs AMMed konstruiert wurden.",
+    punkte: ["Bauteile als STL hochladen: Regal anklicken", "Mehrteilige Bauteile: alle STL-Dateien zusammen auswählen"]
   },
   regal_wise2627: {
     name: "WiSe 2026/27",
     kategorie: "Ausstellung · Kursbauteile",
-    text: "Regal mit Bauteilen aus dem laufenden Wintersemester 2026/27. Die gezeigten Teile sind Platzhalter, bis die echten STL-Dateien eingeladen sind.",
-    punkte: ["Beispiele: Schraube, Körper, Rändelknopf, Hülse"]
+    text: "Regal für die Bauteile aus dem laufenden Wintersemester 2026/27.",
+    punkte: ["Bauteile als STL hochladen: Regal anklicken", "Mehrteilige Bauteile: alle STL-Dateien zusammen auswählen"]
+  },
+  regal_wise2728: {
+    name: "WiSe 2027/28",
+    kategorie: "Ausstellung · Kursbauteile",
+    text: "Regal für das nächste Wintersemester 2027/28 – noch leer.",
+    punkte: ["Bauteile als STL hochladen: Regal anklicken", "Mehrteilige Bauteile: alle STL-Dateien zusammen auswählen"]
   },
   lichtschalter: {
     name: "Lichtschalter",

@@ -87,9 +87,9 @@
 <div id="hint">Ziehen: umsehen · W A S D: gehen · Klick auf Boden oder Karte: dorthin gehen · Gerät: Maus darüber = Erklärung, Klick = hingehen · Lichtschalter an der Tür: Fotos an/aus</div>
 <div id="load">Rundgang wird geladen …</div>
 
-<script src="geraete.js?v=9"></script>
-<script src="kalender-config.js?v=9"></script>
-<script src="model.js?v=9"></script>
+<script src="geraete.js?v=11"></script>
+<script src="kalender-config.js?v=11"></script>
+<script src="model.js?v=11"></script>
 <script type="importmap">
 { "imports": {
   "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
@@ -108,7 +108,7 @@ import { STLLoader } from 'three/addons/loaders/STLLoader.js';
 
 const G = window.CAM_GERAETE || {};
 const TOUR = ['waschbecken','xtool','therm3','psa','muell','formcurel','a1_regal','formcure','a1_platte','form3b_ost','p1s','sauger','matik','pc','form3bl','form3b_west','formwashl','wandschrank','abzug','formwash','material',
-  'regal_wise2627','regal_sose26','regal_wise2526','regal_sose25','lichtschalter'];
+  'regal_wise2425','regal_wise2526','regal_wise2627','regal_wise2728','lichtschalter'];
 // Arbeitsablaeufe: Reihenfolge der Stationen mit kurzem Hinweis je Schritt (frei anpassbar)
 const FLOWS = {
   sla_klein: { name: 'Ablauf: SLA-Druck (Form 3B)', steps: [
@@ -540,7 +540,7 @@ function setActive(id, glow = true) {          // glow=false: nur Beschriftung h
 }
 // ---------- Ausstellung: STL-Bauteile in die Semester-Regale laden ----------
 // Gespeichert wird im Browser dieses Rechners (IndexedDB). Ein gemeinsamer Speicher kann spaeter in dbPut/dbAll/dbDel angeschlossen werden.
-const SHELVES = ['regal_sose25', 'regal_wise2526', 'regal_sose26', 'regal_wise2627'];
+const SHELVES = ['regal_wise2425', 'regal_wise2526', 'regal_wise2627', 'regal_wise2728'];   // der Kurs laeuft nur im Wintersemester, erstmals 2024/25
 const isShelf = id => SHELVES.includes(id);
 const SLOTS = 16, PART_SIZE = 0.15, STL_MAX_MB = 25;
 const parts = [];                       // { id, shelf, slot, name, author, color, mesh }
@@ -569,12 +569,13 @@ const expoPost = async p => (await fetch(CAL_URL, { method: 'POST', redirect: 'f
 const dbPut = rec => dbRun('readwrite', s => s.put(rec));
 const dbDel = id => dbRun('readwrite', s => s.delete(id));
 const dbAll = () => dbRun('readonly', s => s.getAll());
-function slotInfo(shelf, slot) {        // Platzhalter-Teile und Standflaeche eines Regalplatzes
+// Regalplaetze: 4 Ebenen x 4 Plaetze, in Regal-Koordinaten (Breite, Hoehe, Tiefe nach vorn)
+const SLOT_X = [-0.33, -0.11, 0.11, 0.33], SLOT_Y = [0.10, 0.55, 1.00, 1.45], SLOT_Z = 0.19;
+function slotInfo(shelf, slot) {        // Standflaeche eines Regalplatzes in Weltkoordinaten
   const k = shelf + ':' + slot;
   if (!slotCache[k]) {
-    const objs = devices[shelf].meshes.filter(m => m.name.startsWith(`${shelf}_Teil${slot}_`));
-    const bb = new THREE.Box3(); objs.forEach(o => bb.expandByObject(o));
-    slotCache[k] = { objs, pos: new THREE.Vector3((bb.min.x + bb.max.x) / 2, bb.min.y, (bb.min.z + bb.max.z) / 2) };
+    const node = devices[shelf].node; node.updateWorldMatrix(true, false);
+    slotCache[k] = { objs: [], pos: new THREE.Vector3(SLOT_X[slot % 4], SLOT_Y[Math.floor(slot / 4)], SLOT_Z).applyMatrix4(node.matrixWorld) };
   }
   return slotCache[k];
 }
@@ -587,7 +588,8 @@ function placePart(rec, buffer) {
   if (!(max > 0)) throw new Error('Das Bauteil hat keine Ausdehnung.');
   g.translate(-(bb.min.x + bb.max.x) / 2, -bb.min.y, -(bb.min.z + bb.max.z) / 2);
   g.computeVertexNormals();
-  const m = new THREE.MeshStandardMaterial({ color: rec.color || '#3b6fd4', roughness: 0.55, metalness: 0.05, envMapIntensity: ENV_I });
+  // Baugruppen bringen je Einzelteil eine eigene Farbe mit (in der STL gespeichert)
+  const m = new THREE.MeshStandardMaterial({ color: g.hasColors ? '#ffffff' : (rec.color || '#3b6fd4'), vertexColors: !!g.hasColors, roughness: 0.55, metalness: 0.05, envMapIntensity: ENV_I });
   const mesh = new THREE.Mesh(g, m), s = slotInfo(rec.shelf, rec.slot);
   mesh.scale.setScalar(PART_SIZE / max); mesh.position.copy(s.pos);
   mesh.rotation.y = Math.atan2(devices[rec.shelf].front.x, devices[rec.shelf].front.z);   // Vorderseite des Bauteils zeigt aus dem Regal
@@ -656,13 +658,14 @@ async function restoreParts() {
 function expoHtml(id, withForm) {
   if (!isShelf(id)) return '';
   const l = parts.filter(p => p.shelf === id).sort((a, b) => a.slot - b.slot);
-  let h = `<div class="cal"><div class="st free">${l.length} von ${SLOTS} Plätzen mit eigenen Bauteilen</div>`;
+  let h = `<div class="cal"><div class="st free">${l.length ? l.length + ' von ' + SLOTS + ' Plätzen belegt' : 'Noch keine Bauteile im Regal'}</div>`;
   if (l.length) h += '<ol>' + l.map(p => `<li><span>Platz ${p.slot + 1}</span>${esc(p.name)}${p.author ? ' · ' + esc(p.author) : ''}` +
     (withForm ? ` <button type="button" class="del" data-del="${p.id}" title="Bauteil entfernen" aria-label="${esc(p.name)} entfernen">✕</button>` : '') + '</li>').join('') + '</ol>';
   if (!withForm) return h + '<div class="none">Klicken, um ein STL-Bauteil hochzuladen.</div></div>';
   let author = ''; try { author = localStorage.getItem('cam_name') || ''; } catch (e) {}
   h += `<form id="st">
-    <div class="w"><label for="st_f">STL-Datei (oder Datei auf die Seite ziehen)</label><input id="st_f" name="f" type="file" accept=".stl,model/stl" required></div>
+    <div class="w"><label for="st_f">STL-Datei (oder Datei auf die Seite ziehen)</label><input id="st_f" name="f" type="file" accept=".stl,model/stl" multiple required></div>
+    <div class="w"><label><input name="g" type="checkbox" checked style="width:auto;margin-right:6px">Mehrere Dateien als eine Baugruppe zusammensetzen</label></div>
     <div class="w"><label for="st_n">Name des Bauteils</label><input id="st_n" name="n" maxlength="60" placeholder="wird aus dem Dateinamen übernommen"></div>
     <div><label for="st_a">Konstruiert von</label><input id="st_a" name="a" maxlength="60" value="${esc(author)}"></div>
     <div><label for="st_c">Farbe</label><input id="st_c" name="c" type="color" value="#3b6fd4"></div>
@@ -672,9 +675,40 @@ function expoHtml(id, withForm) {
   </form>`;
   return h + '</div>';
 }
-async function uploadFiles(id, files, name, author, color, pin = '') {
+// Mehrere STL-Dateien zu einer Baugruppe verbinden: Lage aus dem CAD bleibt erhalten, jedes Einzelteil bekommt eine Farbe.
+const PALETTE = ['#e0a030', '#3aa66a', '#d04848', '#8a5fd0', '#40b0c0', '#9aa3b2', '#c96fb0'];
+function mergeStl(buffers, firstColor) {
+  const geos = buffers.map(b => stlLoader.parse(b)), tris = geos.reduce((n, g) => n + g.attributes.position.count / 3, 0);
+  const out = new ArrayBuffer(84 + 50 * tris), dv = new DataView(out);
+  'COLOR='.split('').forEach((c, i) => dv.setUint8(i, c.charCodeAt(0)));
+  dv.setUint8(6, 200); dv.setUint8(7, 200); dv.setUint8(8, 200); dv.setUint8(9, 255);
+  dv.setUint32(80, tris, true);
+  let o = 84;
+  geos.forEach((g, k) => {
+    const c = new THREE.Color(k === 0 ? firstColor : PALETTE[(k - 1) % PALETTE.length]);          // sRGB-Werte, je 5 Bit
+    const packed = Math.round(c.r ** (1 / 2.2) * 31) | (Math.round(c.g ** (1 / 2.2) * 31) << 5) | (Math.round(c.b ** (1 / 2.2) * 31) << 10);
+    const p = g.attributes.position.array;
+    for (let t = 0; t < p.length; t += 9) {
+      o += 12;                                                                                      // Normale bleibt 0, wird beim Laden berechnet
+      for (let i = 0; i < 9; i++) { dv.setFloat32(o, p[t + i], true); o += 4; }
+      dv.setUint16(o, packed, true); o += 2;
+    }
+    g.dispose();
+  });
+  return out;
+}
+async function uploadFiles(id, files, name, author, color, pin = '', gruppe = true) {
   let ok = 0, last = '';
   if (REMOTE && !pin) { expoMsg = { ok: false, text: 'Bitte zuerst die Buchungs-PIN eingeben.' }; partsVer++; if (pinned === id) showCard(id, null); return; }
+  const stls = files.filter(f => /\.stl$/i.test(f.name));
+  if (gruppe && stls.length > 1 && stls.length === files.length) {
+    try {
+      const merged = mergeStl(await Promise.all(stls.map(f => f.arrayBuffer())), color);
+      last = await addStl(id, name || stls[0].name.replace(/\.stl$/i, '') + ' (Baugruppe)', author, color, merged, true, pin);
+      expoMsg = { ok: true, text: `Baugruppe aus ${stls.length} Teilen ins Regal gestellt${last ? ' – ' + last : ''}.` };
+    } catch (e) { expoMsg = { ok: false, text: e.message || 'Baugruppe konnte nicht gelesen werden.' }; }
+    partsVer++; if (pinned === id) showCard(id, null); return;
+  }
   for (const f of files) {
     if (!/\.stl$/i.test(f.name)) { expoMsg = { ok: false, text: `„${f.name}“ ist keine STL-Datei.` }; continue; }
     try {
@@ -698,7 +732,7 @@ function bindExpo(id) {
     ev.preventDefault();
     const btn = f.querySelector('button[type=submit]'); btn.disabled = true; btn.textContent = 'Wird geladen …';
     try { localStorage.setItem('cam_name', f.a.value.trim()); } catch (e) {}
-    await uploadFiles(id, [...f.f.files], f.n.value.trim(), f.a.value.trim(), f.c.value, f.p ? f.p.value : '');
+    await uploadFiles(id, [...f.f.files], f.n.value.trim(), f.a.value.trim(), f.c.value, f.p ? f.p.value : '', f.g.checked);
   };
 }
 addEventListener('dragover', (e) => { if (pinned && isShelf(pinned)) e.preventDefault(); });
@@ -708,7 +742,7 @@ addEventListener('drop', (e) => {
   const f = document.getElementById('st');
   uploadFiles(pinned, [...e.dataTransfer.files], '', f ? f.a.value.trim() : '', f ? f.c.value : '#3b6fd4', f && f.p ? f.p.value : '');
 });
-window.__cam.addStl = addStl; window.__cam.parts = parts;
+window.__cam.addStl = addStl; window.__cam.parts = parts; window.__cam.mergeStl = mergeStl;
 
 let cardKey = '';
 function showCard(id, ev) {
