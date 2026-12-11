@@ -48,17 +48,19 @@
   .cal .msg { grid-column:1 / -1; font-size:13px; min-height:1em; } .cal .msg.ok { color:#5fd08f; } .cal .msg.bad { color:#ff7a70; }
   #hint { position:fixed; left:50%; bottom:16px; transform:translateX(-50%); background:var(--panel); border:1px solid var(--line); border-radius:999px; padding:7px 16px; color:var(--muted); font-size:13px; white-space:nowrap; max-width:calc(100vw - 24px); overflow:hidden; text-overflow:ellipsis; }
   select { font:inherit; color:var(--text); background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:7px 8px; cursor:pointer; color-scheme:dark; max-width:210px; }
-  #list { bottom:322px !important; }
-  #map { position:fixed; left:16px; bottom:60px; width:150px; height:246px; background:var(--panel); border:1px solid var(--line); border-radius:12px; cursor:crosshair; display:none; touch-action:none; }
+  #list { bottom:296px !important; }
+  #map { position:fixed; left:16px; bottom:60px; width:205px; height:216px; background:var(--panel); border:1px solid var(--line); border-radius:12px; cursor:crosshair; display:none; touch-action:none; }
   #map.open { display:block; }
   #card .step { background:rgba(255,138,42,.16); border-radius:8px; padding:6px 9px; margin-bottom:8px; font-size:13.5px; }
   #card .step b { color:var(--accent); }
+  .cal ol li .del { float:right; padding:0 7px; font-size:12px; line-height:20px; border-radius:6px; }
+  .cal input[type=color] { padding:2px; height:34px; } .cal input[type=file] { padding:5px; font-size:13px; }
   @media (max-width: 700px) {
     h1 { display:none; } #hint { display:none; }
     #top { left:8px; right:8px; top:8px; gap:6px; } button, select { padding:6px 9px; font-size:14px; }
     #list { left:8px; right:8px; width:auto; top:96px; bottom:auto !important; max-height:45vh; }
     #card, #card.pin { left:8px !important; right:8px; top:auto !important; bottom:8px; width:auto; max-width:none; transform:none !important; max-height:44vh; overflow:auto; }
-    #map { left:auto; right:8px; bottom:auto; top:96px; width:110px; height:181px; }
+    #map { left:auto; right:8px; bottom:auto; top:96px; width:132px; height:139px; }
     .tag { font-size:11px; padding:2px 7px; }
   }
   #load { position:fixed; inset:0; display:grid; place-items:center; background:var(--bg); font-size:16px; text-align:center; padding:24px; }
@@ -76,17 +78,18 @@
   <button id="bTags" class="on">Beschriftungen</button>
   <button id="bTex" class="on" title="Foto-Texturen an/aus (auch über den Lichtschalter neben der Tür)">Fotos</button>
   <button id="bMap" title="Übersichtskarte an/aus">Karte</button>
+  <button id="bHq" title="Kontaktschatten an/aus (aus = schneller)">Feinschatten</button>
   <button id="bHome">Zur Tür</button>
 </div>
 <div id="list"></div>
-<canvas id="map" width="300" height="492" aria-label="Übersichtskarte: Klick geht zur Stelle"></canvas>
+<canvas id="map" width="328" height="346" aria-label="Übersichtskarte: Klick geht zur Stelle"></canvas>
 <div id="card"></div>
 <div id="hint">Ziehen: umsehen · W A S D: gehen · Klick auf Boden oder Karte: dorthin gehen · Gerät: Maus darüber = Erklärung, Klick = hingehen · Lichtschalter an der Tür: Fotos an/aus</div>
 <div id="load">Rundgang wird geladen …</div>
 
-<script src="geraete.js?v=6"></script>
-<script src="kalender-config.js?v=6"></script>
-<script src="model.js?v=6"></script>
+<script src="geraete.js?v=9"></script>
+<script src="kalender-config.js?v=9"></script>
+<script src="model.js?v=9"></script>
 <script type="importmap">
 { "imports": {
   "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
@@ -96,9 +99,16 @@
 <script type="module">
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { STLLoader } from 'three/addons/loaders/STLLoader.js';
 
 const G = window.CAM_GERAETE || {};
-const TOUR = ['waschbecken','xtool','therm3','psa','muell','formcurel','a1_regal','formcure','a1_platte','form3b_ost','p1s','sauger','matik','pc','form3bl','form3b_west','formwashl','wandschrank','abzug','formwash','material','lichtschalter'];
+const TOUR = ['waschbecken','xtool','therm3','psa','muell','formcurel','a1_regal','formcure','a1_platte','form3b_ost','p1s','sauger','matik','pc','form3bl','form3b_west','formwashl','wandschrank','abzug','formwash','material',
+  'regal_wise2627','regal_sose26','regal_wise2526','regal_sose25','lichtschalter'];
 // Arbeitsablaeufe: Reihenfolge der Stationen mit kurzem Hinweis je Schritt (frei anpassbar)
 const FLOWS = {
   sla_klein: { name: 'Ablauf: SLA-Druck (Form 3B)', steps: [
@@ -138,14 +148,50 @@ scene.background = new THREE.Color(0x0e1420);
 const camera = new THREE.PerspectiveCamera(72, 1, 0.05, 60);
 camera.rotation.order = 'YXZ';
 
-scene.add(new THREE.HemisphereLight(0xffffff, 0x6f7a99, 0.7));
-scene.add(new THREE.AmbientLight(0xffffff, 0.18));
+// ---------- Licht: Umgebungsreflexionen, drei Lichtbaender mit Schatten, schwache Aufhellung ----------
+const ENV_I = 0.5;
+scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+scene.add(new THREE.HemisphereLight(0xffffff, 0x6f7a99, 0.3));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.autoUpdate = false;            // Szene ist statisch: Schatten nur bei Bedarf neu rechnen
 for (const y of [1.2, 3.3, 5.4]) {
-  for (const x of [1.1, 2.9]) {
-    const p = new THREE.PointLight(0xfff6ea, 2.6, 9, 1.6);
+  const s = new THREE.SpotLight(0xfff4e6, 7.5, 9, 1.25, 0.85, 1.2);
+  s.position.copy(B(2.05, y, 2.46)); s.target.position.copy(B(2.05, y, 0));
+  s.castShadow = true; s.shadow.mapSize.set(1024, 1024);
+  s.shadow.bias = -0.0008; s.shadow.normalBias = 0.03; s.shadow.camera.near = 0.2; s.shadow.camera.far = 4.5;
+  scene.add(s, s.target);
+  for (const x of [0.9, 3.1]) {                   // Aufhellung ohne Schatten (Lichtband ist 3 m lang)
+    const p = new THREE.PointLight(0xfff6ea, 0.9, 7, 1.6);
     p.position.copy(B(x, y, 2.35)); scene.add(p);
   }
 }
+// Ausstellungsraum: ein Lichtband mit Schatten; Flur: Aufhellung ohne Schatten
+{
+  const s = new THREE.SpotLight(0xfff4e6, 7.5, 9, 1.25, 0.85, 1.2);
+  s.position.copy(B(5.85, 4.9, 2.46)); s.target.position.copy(B(5.85, 4.9, 0));
+  s.castShadow = true; s.shadow.mapSize.set(1024, 1024);
+  s.shadow.bias = -0.0008; s.shadow.normalBias = 0.03; s.shadow.camera.near = 0.2; s.shadow.camera.far = 4.5;
+  scene.add(s, s.target);
+  for (const [x, y, i] of [[4.7, 4.9, 0.8], [7.0, 4.9, 0.8], [1.25, 7.55, 2.2], [4.4, 7.55, 2.2], [6.6, 7.55, 2.2]]) {
+    const p = new THREE.PointLight(0xfff6ea, i, 7, 1.6);
+    p.position.copy(B(x, y, 2.4)); scene.add(p);
+  }
+}
+// Kontaktschatten (Ambient Occlusion) als Nachbearbeitung; auf kleinen Geraeten aus
+let composer = null, hq = innerWidth > 700;
+function buildComposer() {
+  try {
+    const rt = new THREE.WebGLRenderTarget(innerWidth, innerHeight, { samples: 4, type: THREE.HalfFloatType });
+    composer = new EffectComposer(renderer, rt);
+    composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(innerWidth, innerHeight);
+    composer.addPass(new RenderPass(scene, camera));
+    const g = new GTAOPass(scene, camera, innerWidth, innerHeight);
+    g.updateGtaoMaterial({ radius: 0.3, distanceExponent: 1, thickness: 1, scale: 1.15, samples: 12 });
+    composer.addPass(g); composer.addPass(new OutputPass());
+  } catch (e) { console.warn('Kontaktschatten nicht verfuegbar:', e); composer = null; }
+}
+if (hq) buildComposer();
 
 // ---------- Begehbarkeit (Blender-Koordinaten, Hindernisse mit Sicherheitsabstand) ----------
 const BOUNDS = { x0: 0.28, x1: 3.68, y0: 0.28, y1: 6.42 };
@@ -157,7 +203,14 @@ const BLOCK = [
   [2.93, 1.07, 3.96, 2.73], [2.78, 0, 3.96, 0.62],                     // Matik, CAM-Arbeitsplatz
   [1.38, 0, 2.32, 1.02]                                                 // Rollwagen/Heizkoerper
 ];
-const free = (x, y) => x >= BOUNDS.x0 && x <= BOUNDS.x1 && y >= BOUNDS.y0 && y <= BOUNDS.y1 &&
+// Begehbare Zonen [x0, y0, x1, y1]: CAM-Raum, dessen Tuer, Flur, Tuer der Ausstellung, Ausstellung
+const ZONES = [
+  [BOUNDS.x0, BOUNDS.y0, BOUNDS.x1, BOUNDS.y1], [0.98, 6.3, 1.53, 7.05], [0.15, 6.98, 7.5, 8.12],
+  [5.58, 6.3, 6.12, 7.05], [4.36, 3.5, 7.35, 6.36]
+];
+BLOCK.push([4.0, 3.3, 4.68, 6.1], [7.03, 3.3, 7.7, 6.1], [5.05, 4.35, 6.65, 5.15]);   // Semester-Regale, Sitzbank
+const AREA = { x0: -0.3, x1: 7.9, y0: -0.15, y1: 8.5 };                               // Ausdehnung fuer die Karte
+const free = (x, y) => ZONES.some(z => x >= z[0] && x <= z[2] && y >= z[1] && y <= z[3]) &&
   !BLOCK.some(r => x > r[0] && x < r[2] && y > r[1] && y < r[3]);
 
 // ---------- Kamera-Zustand ----------
@@ -173,10 +226,18 @@ function flyTo(x, y, lookAt, dur = 900) {
   if (lookAt) {
     const from = B(x, y, EYE), d = lookAt.clone().sub(from);
     ty = Math.atan2(-d.x, -d.z); tp = Math.atan2(d.y, Math.hypot(d.x, d.z));
-    tp = Math.max(-1.1, Math.min(1.1, tp));
+    tp = Math.max(-0.45, Math.min(0.35, tp));     // nicht steil nach unten oder oben starren
   }
   let dy = ty - yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
   fly = { t0: performance.now(), dur, x0: pos.x, y0: pos.y, x1: x, y1: y, yaw0: yaw, dyaw: dy, p0: pitch, p1: tp };
+}
+// Blickwinkel an das Seitenverhaeltnis anpassen: waagerecht immer ca. 104 Grad (weit: 124), auch im Hochformat
+let fovWide = false;
+function applyFov(wide = fovWide) {
+  fovWide = wide;
+  const h = (wide ? 62 : 52) * Math.PI / 180, a = innerWidth / innerHeight;
+  camera.fov = Math.max(45, Math.min(96, 2 * Math.atan(Math.tan(h) / a) * 180 / Math.PI));
+  camera.updateProjectionMatrix();
 }
 function goHome() { flyTo(1.25, 6.1, B(2.2, 1.5, 1.2)); }
 
@@ -232,6 +293,10 @@ new GLTFLoader().parse(b64ToBuffer(window.CAM_MODEL_B64), '', (gltf) => {
       o.userData.emI = o.material.emissiveIntensity;
       dev.meshes.push(o);
     }
+    const m = o.material, leuchtet = m.emissiveIntensity > 1 && m.emissive.getHex() !== 0;
+    o.receiveShadow = !m.transparent && !leuchtet;
+    o.castShadow = !m.transparent && !leuchtet && !/^(Lichtband|Decke|Kanal|Kabeltrasse|Luftauslass|Boden|Flur|Expo_Boden|Expo_Belag|Expo_Licht|Expo_Wand)/.test(o.name);
+    if ('envMapIntensity' in m) m.envMapIntensity = ENV_I;
     if (o.material.map) texMats.push({ m: o.material, map: o.material.map, em: o.material.emissiveMap, col: o.material.color.clone(),
                                        emc: o.material.emissive.clone(), avg: o.userData.tex_avg || [0.72, 0.72, 0.72] });
     pickables.push(o);
@@ -253,6 +318,8 @@ new GLTFLoader().parse(b64ToBuffer(window.CAM_MODEL_B64), '', (gltf) => {
   buildList();
   if (CAL_URL) { if (CAL_URL === 'demo') demoInit(); loadBookings(); setInterval(loadBookings, 120000); setInterval(refreshStatus, 30000); }
   document.getElementById('load').remove();
+  renderer.shadowMap.needsUpdate = true;
+  restoreParts();
   applyCam(); goHome();
 }, (e) => { document.getElementById('load').textContent = 'Modell konnte nicht geladen werden: ' + e; });
 
@@ -268,7 +335,7 @@ function standpoint(d) {
     if (free(x, y)) return { x, y };
   }
   let best = null, bd = 1e9;                       // sonst: naechster freier Punkt im Raster
-  for (let x = 0.3; x <= 3.7; x += 0.1) for (let y = 0.3; y <= 6.4; y += 0.1) {
+  for (let x = 0.3; x <= 7.5; x += 0.1) for (let y = 0.3; y <= 8.1; y += 0.1) {
     if (!free(x, y)) continue;
     const dd = (x - cx) ** 2 + (y - cy) ** 2 - 0.5 * ((x - cx) * fx + (y - cy) * fy);
     if (dd < bd) { bd = dd; best = { x, y }; }
@@ -278,8 +345,9 @@ function standpoint(d) {
 function visit(id) {
   const d = devices[id]; if (!d) return;
   const s = standpoint(d);
-  flyTo(s.x, s.y, d.center);
-  camera.fov = id === 'material' ? 88 : 72; camera.updateProjectionMatrix();   // Schraenke: Weitwinkel, damit beide ins Bild passen
+  const ziel = d.center.clone(); ziel.y = Math.min(ziel.y, 1.3);               // auf Arbeitshoehe schauen, nicht zur Decke
+  flyTo(s.x, s.y, ziel);
+  applyFov(id === 'material');                                                 // Schraenke: Weitwinkel, damit beide ins Bild passen
   if (!(tourIdx >= 0 && tourIds[tourIdx] === id)) tourIdx = tourIds.indexOf(id);
   if (pinned !== id) calMsg = null;
   if (hasDoors(id)) doorOpen[id] = pinned === id ? !doorOpen[id] : true;   // erster Klick oeffnet, weiterer Klick schliesst/oeffnet
@@ -308,20 +376,23 @@ sFlow.onchange = () => {
   tourIdx = 0; cardKey = ''; visit(tourIds[0]); sFlow.blur();
 };
 document.getElementById('bTex').onclick = () => setTextures(!texOn);
+const bHq = document.getElementById('bHq'); bHq.classList.toggle('on', hq);
+bHq.onclick = () => { hq = !hq; if (hq && !composer) buildComposer(); bHq.classList.toggle('on', hq && !!composer); };
 const mapEl = document.getElementById('map');
 document.getElementById('bMap').onclick = (e) => { mapEl.classList.toggle('open'); e.target.classList.toggle('on'); };
 if (innerWidth > 700) { mapEl.classList.add('open'); document.getElementById('bMap').classList.add('on'); }
 // ---------- Uebersichtskarte (Tuer oben, Fenster unten) ----------
-const MS = 300 / 3.96, mctx = mapEl.getContext('2d');
-const mx = x => x * MS, my = y => (6.6 - y) * MS;
+const MW = mapEl.width, MH = mapEl.height, MS = MW / (AREA.x1 - AREA.x0), mctx = mapEl.getContext('2d');
+const mx = x => (x - AREA.x0) * MS, my = y => (AREA.y1 - y) * MS;
 function drawMap() {
   if (!mapEl.classList.contains('open')) return;
-  mctx.clearRect(0, 0, 300, 492);
-  mctx.fillStyle = 'rgba(120,140,190,.28)'; mctx.fillRect(0, 0, 300, 492);
+  mctx.clearRect(0, 0, MW, MH);
+  mctx.fillStyle = 'rgba(120,140,190,.30)';                                                // Raeume: CAM, Flur, Ausstellung
+  for (const r of [[0, 0, 3.96, 6.6], [-0.15, 6.75, 7.75, 8.35], [4.11, 3.25, 7.6, 6.6], [0.75, 6.6, 1.76, 6.75], [5.35, 6.6, 6.35, 6.75]])
+    mctx.fillRect(mx(r[0]), my(r[3]), (r[2] - r[0]) * MS, (r[3] - r[1]) * MS);
   mctx.fillStyle = 'rgba(235,238,245,.55)';
-  for (const r of BLOCK) mctx.fillRect(mx(r[0]) + 4, my(r[3]) + 4, (r[2] - r[0]) * MS - 8, (r[3] - r[1]) * MS - 8);
-  mctx.fillStyle = '#ff8a2a'; mctx.fillRect(mx(0.75), 0, mx(1.76) - mx(0.75), 5);          // Tuer
-  mctx.fillStyle = '#ffd27a'; mctx.fillRect(mx(1.0), 487, mx(2.9) - mx(1.0), 5);            // Fenster
+  for (const r of BLOCK) mctx.fillRect(mx(r[0]) + 2, my(r[3]) + 2, (r[2] - r[0]) * MS - 4, (r[3] - r[1]) * MS - 4);
+  mctx.fillStyle = '#ffd27a'; mctx.fillRect(mx(1.0), my(0) - 2, mx(2.9) - mx(1.0), 4);     // Fenster
   for (const d of Object.values(devices)) {
     const s = statusOf(d.id);
     mctx.fillStyle = d.id === active ? '#ff8a2a' : s ? (s.busy ? '#e5392f' : '#1faa59') : '#5b6a86';
@@ -334,13 +405,13 @@ function drawMap() {
 }
 mapEl.addEventListener('pointerdown', (e) => {
   const r = mapEl.getBoundingClientRect();
-  const x = (e.clientX - r.left) / r.width * 3.96, y = 6.6 - (e.clientY - r.top) / r.height * 6.6;
+  const x = AREA.x0 + (e.clientX - r.left) / r.width * (AREA.x1 - AREA.x0), y = AREA.y1 - (e.clientY - r.top) / r.height * (AREA.y1 - AREA.y0);
   let best = null, bd = 1e9;                         // naechster begehbarer Punkt
-  for (let gx = 0.3; gx <= 3.7; gx += 0.1) for (let gy = 0.3; gy <= 6.4; gy += 0.1)
+  for (let gx = 0.3; gx <= 7.5; gx += 0.1) for (let gy = 0.3; gy <= 8.1; gy += 0.1)
     if (free(gx, gy)) { const dd = (gx - x) ** 2 + (gy - y) ** 2; if (dd < bd) { bd = dd; best = [gx, gy]; } }
   if (best) fly = { t0: performance.now(), dur: 800, x0: pos.x, y0: pos.y, x1: best[0], y1: best[1], yaw0: yaw, dyaw: 0, p0: pitch, p1: pitch };
 });
-document.getElementById('bHome').onclick = () => { pinned = null; setActive(null); hideCard(); goHome(); };
+document.getElementById('bHome').onclick = () => { pinned = null; setActive(null); hideCard(); applyFov(false); goHome(); };
 let showTags = true;
 document.getElementById('bTags').onclick = (e) => { showTags = !showTags; e.target.classList.toggle('on', showTags); };
 
@@ -467,19 +538,151 @@ function setActive(id, glow = true) {          // glow=false: nur Beschriftung h
   }
   active = id;
 }
+// ---------- Ausstellung: STL-Bauteile in die Semester-Regale laden ----------
+// Gespeichert wird im Browser dieses Rechners (IndexedDB). Ein gemeinsamer Speicher kann spaeter in dbPut/dbAll/dbDel angeschlossen werden.
+const SHELVES = ['regal_sose25', 'regal_wise2526', 'regal_sose26', 'regal_wise2627'];
+const isShelf = id => SHELVES.includes(id);
+const SLOTS = 16, PART_SIZE = 0.15, STL_MAX_MB = 25;
+const parts = [];                       // { id, shelf, slot, name, author, color, mesh }
+let partsVer = 0, hoverPart = null, expoMsg = null;
+const stlLoader = new STLLoader(), slotCache = {};
+function dbOpen() {
+  return new Promise((res, rej) => {
+    const r = indexedDB.open('cam_rundgang', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('parts', { keyPath: 'id' });
+    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+  });
+}
+async function dbRun(mode, fn) {
+  const db = await dbOpen();
+  return new Promise((res, rej) => { const tx = db.transaction('parts', mode), q = fn(tx.objectStore('parts')); tx.oncomplete = () => res(q && q.result); tx.onerror = () => rej(tx.error); });
+}
+const dbPut = rec => dbRun('readwrite', s => s.put(rec));
+const dbDel = id => dbRun('readwrite', s => s.delete(id));
+const dbAll = () => dbRun('readonly', s => s.getAll());
+function slotInfo(shelf, slot) {        // Platzhalter-Teile und Standflaeche eines Regalplatzes
+  const k = shelf + ':' + slot;
+  if (!slotCache[k]) {
+    const objs = devices[shelf].meshes.filter(m => m.name.startsWith(`${shelf}_Teil${slot}_`));
+    const bb = new THREE.Box3(); objs.forEach(o => bb.expandByObject(o));
+    slotCache[k] = { objs, pos: new THREE.Vector3((bb.min.x + bb.max.x) / 2, bb.min.y, (bb.min.z + bb.max.z) / 2) };
+  }
+  return slotCache[k];
+}
+function placePart(rec, buffer) {
+  const g = stlLoader.parse(buffer);
+  if (!g.attributes.position || g.attributes.position.count < 3) throw new Error('Die Datei enthält keine Flächen.');
+  g.rotateX(-Math.PI / 2);              // STL: Z oben -> Rundgang: Y oben
+  g.computeBoundingBox();
+  const bb = g.boundingBox, size = bb.getSize(new THREE.Vector3()), max = Math.max(size.x, size.y, size.z);
+  if (!(max > 0)) throw new Error('Das Bauteil hat keine Ausdehnung.');
+  g.translate(-(bb.min.x + bb.max.x) / 2, -bb.min.y, -(bb.min.z + bb.max.z) / 2);
+  g.computeVertexNormals();
+  const m = new THREE.MeshStandardMaterial({ color: rec.color || '#3b6fd4', roughness: 0.55, metalness: 0.05, envMapIntensity: ENV_I });
+  const mesh = new THREE.Mesh(g, m), s = slotInfo(rec.shelf, rec.slot);
+  mesh.scale.setScalar(PART_SIZE / max); mesh.position.copy(s.pos);
+  mesh.rotation.y = Math.atan2(devices[rec.shelf].front.x, devices[rec.shelf].front.z);   // Vorderseite des Bauteils zeigt aus dem Regal
+  mesh.castShadow = mesh.receiveShadow = true;
+  mesh.name = 'Upload_' + rec.id;
+  mesh.userData = { dev: rec.shelf, part: rec, em: m.emissive.clone(), emI: m.emissiveIntensity };
+  s.objs.forEach(o => { o.visible = false; });
+  scene.add(mesh); devices[rec.shelf].meshes.push(mesh); pickables.push(mesh);
+  rec.mesh = mesh; parts.push(rec); partsVer++;
+  renderer.shadowMap.needsUpdate = true;
+}
+async function removePart(id) {
+  const i = parts.findIndex(p => p.id === id); if (i < 0) return;
+  const rec = parts[i]; parts.splice(i, 1);
+  scene.remove(rec.mesh); rec.mesh.geometry.dispose(); rec.mesh.material.dispose();
+  for (const arr of [devices[rec.shelf].meshes, pickables]) { const k = arr.indexOf(rec.mesh); if (k >= 0) arr.splice(k, 1); }
+  slotInfo(rec.shelf, rec.slot).objs.forEach(o => { o.visible = true; });
+  partsVer++; renderer.shadowMap.needsUpdate = true;
+  try { await dbDel(id); } catch (e) { console.warn(e); }
+}
+async function addStl(shelf, name, author, color, buffer, save = true) {
+  if (!isShelf(shelf) || !devices[shelf]) throw new Error('Unbekanntes Regal.');
+  if (buffer.byteLength > STL_MAX_MB * 1048576) throw new Error(`Die Datei ist größer als ${STL_MAX_MB} MB.`);
+  const used = new Set(parts.filter(p => p.shelf === shelf).map(p => p.slot));
+  const slot = [8, 9, 10, 11, 12, 13, 14, 15, 4, 5, 6, 7, 0, 1, 2, 3].find(s => !used.has(s));   // zuerst auf Augenhoehe
+  if (slot === undefined) throw new Error('Dieses Regal ist voll (16 Plätze).');
+  const rec = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 7), shelf, slot, name: String(name || 'Bauteil').slice(0, 60), author: String(author || '').slice(0, 60), color };
+  placePart(rec, buffer);
+  if (save) { try { await dbPut({ id: rec.id, shelf, slot, name: rec.name, author: rec.author, color, data: buffer }); } catch (e) { console.warn(e); return 'nur bis zum Neuladen sichtbar (Browser-Speicher nicht verfügbar)'; } }
+  return '';
+}
+async function restoreParts() {
+  let all = []; try { all = await dbAll(); } catch (e) { console.warn(e); }
+  for (const r of all || []) {
+    try { if (devices[r.shelf] && r.slot < SLOTS) placePart({ id: r.id, shelf: r.shelf, slot: r.slot, name: r.name, author: r.author, color: r.color }, r.data); }
+    catch (e) { console.warn('Bauteil nicht ladbar:', r.name, e); }
+  }
+  if (pinned && isShelf(pinned)) showCard(pinned, null);
+}
+function expoHtml(id, withForm) {
+  if (!isShelf(id)) return '';
+  const l = parts.filter(p => p.shelf === id).sort((a, b) => a.slot - b.slot);
+  let h = `<div class="cal"><div class="st free">${l.length} von ${SLOTS} Plätzen mit eigenen Bauteilen</div>`;
+  if (l.length) h += '<ol>' + l.map(p => `<li><span>Platz ${p.slot + 1}</span>${esc(p.name)}${p.author ? ' · ' + esc(p.author) : ''}` +
+    (withForm ? ` <button type="button" class="del" data-del="${p.id}" title="Bauteil entfernen" aria-label="${esc(p.name)} entfernen">✕</button>` : '') + '</li>').join('') + '</ol>';
+  if (!withForm) return h + '<div class="none">Klicken, um ein STL-Bauteil hochzuladen.</div></div>';
+  let author = ''; try { author = localStorage.getItem('cam_name') || ''; } catch (e) {}
+  h += `<form id="st">
+    <div class="w"><label for="st_f">STL-Datei (oder Datei auf die Seite ziehen)</label><input id="st_f" name="f" type="file" accept=".stl,model/stl" required></div>
+    <div class="w"><label for="st_n">Name des Bauteils</label><input id="st_n" name="n" maxlength="60" placeholder="wird aus dem Dateinamen übernommen"></div>
+    <div><label for="st_a">Konstruiert von</label><input id="st_a" name="a" maxlength="60" value="${esc(author)}"></div>
+    <div><label for="st_c">Farbe</label><input id="st_c" name="c" type="color" value="#3b6fd4"></div>
+    <button type="submit">STL ins Regal stellen</button>
+    <div class="msg ${expoMsg ? (expoMsg.ok ? 'ok' : 'bad') : ''}" role="status">${expoMsg ? esc(expoMsg.text) : 'Gespeichert wird im Browser dieses Rechners.'}</div>
+  </form>`;
+  return h + '</div>';
+}
+async function uploadFiles(id, files, name, author, color) {
+  let ok = 0, last = '';
+  for (const f of files) {
+    if (!/\.stl$/i.test(f.name)) { expoMsg = { ok: false, text: `„${f.name}“ ist keine STL-Datei.` }; continue; }
+    try {
+      const hint = await addStl(id, (files.length === 1 && name) || f.name.replace(/\.stl$/i, ''), author, color, await f.arrayBuffer());
+      ok++; last = hint;
+    } catch (e) { expoMsg = { ok: false, text: e.message || 'Datei konnte nicht gelesen werden.' }; }
+  }
+  if (ok) expoMsg = { ok: true, text: `${ok} Bauteil${ok > 1 ? 'e' : ''} ins Regal gestellt${last ? ' – ' + last : ''}.` };
+  partsVer++; if (pinned === id) showCard(id, null);
+}
+function bindExpo(id) {
+  if (!isShelf(id)) return;
+  card.querySelectorAll('button[data-del]').forEach(b => { b.onclick = async () => { await removePart(b.dataset.del); expoMsg = null; if (pinned === id) showCard(id, null); }; });
+  const f = document.getElementById('st'); if (!f) return;
+  f.onsubmit = async (ev) => {
+    ev.preventDefault();
+    const btn = f.querySelector('button[type=submit]'); btn.disabled = true; btn.textContent = 'Wird geladen …';
+    try { localStorage.setItem('cam_name', f.a.value.trim()); } catch (e) {}
+    await uploadFiles(id, [...f.f.files], f.n.value.trim(), f.a.value.trim(), f.c.value);
+  };
+}
+addEventListener('dragover', (e) => { if (pinned && isShelf(pinned)) e.preventDefault(); });
+addEventListener('drop', (e) => {
+  if (!(pinned && isShelf(pinned)) || !e.dataTransfer || !e.dataTransfer.files.length) return;
+  e.preventDefault();
+  const f = document.getElementById('st');
+  uploadFiles(pinned, [...e.dataTransfer.files], '', f ? f.a.value.trim() : '', f ? f.c.value : '#3b6fd4');
+});
+window.__cam.addStl = addStl; window.__cam.parts = parts;
+
 let cardKey = '';
 function showCard(id, ev) {
   const st = !ev && flowStep() && tourIds[tourIdx] === id ? flowStep() : null;
-  const key = id + (ev ? '|h|' : '|p|') + calVer + (st ? flowKey + tourIdx : '') + texOn;
+  const hp = ev && hoverPart && hoverPart.shelf === id ? hoverPart : null;
+  const key = id + (ev ? '|h|' : '|p|') + calVer + (st ? flowKey + tourIdx : '') + texOn + '|' + partsVer + (hp ? hp.id : '');
   if (key !== cardKey) {                     // nur bei Aenderung neu aufbauen (Formular-Eingaben bleiben erhalten)
     cardKey = key;
     const info = G[id] || { name: id, text: '' };
     card.innerHTML = (st ? `<div class="step"><b>Schritt ${tourIdx + 1} von ${tourIds.length}</b> · ${st[1]}</div>` : '') +
       (id === 'lichtschalter' ? `<div class="step">Foto-Texturen sind <b>${texOn ? 'an' : 'aus'}</b>.</div>` : '') +
+      (hp ? `<div class="step"><b>${esc(hp.name)}</b>${hp.author ? ' · konstruiert von ' + esc(hp.author) : ''}</div>` : '') +
       `<div class="kat">${info.kategorie || ''}</div><h2>${info.name}</h2><p>${info.text || ''}</p>` +
-      (info.punkte && info.punkte.length ? '<ul>' + info.punkte.map(p => `<li>${p}</li>`).join('') + '</ul>' : '') + calHtml(id, !ev);
+      (info.punkte && info.punkte.length ? '<ul>' + info.punkte.map(p => `<li>${p}</li>`).join('') + '</ul>' : '') + calHtml(id, !ev) + expoHtml(id, !ev);
     card.classList.toggle('pin', !ev);
-    if (!ev) bindForm(id);
+    if (!ev) { bindForm(id); bindExpo(id); }
   }
   card.classList.add('show');
   const w = card.offsetWidth, h = card.offsetHeight;
@@ -497,7 +700,7 @@ function pick(ev) {
   ray.setFromCamera(ndc, camera);
   const hits = ray.intersectObjects(pickables, false);
   // durchsichtige Scheiben (Glas) ueberspringen, wenn kein Geraet
-  for (const h of hits) { if (h.object.material.transparent && !h.object.userData.dev && h.object.material.opacity < 0.5) continue; return h; }
+  for (const h of hits) { if (!h.object.visible) continue; if (h.object.material.transparent && !h.object.userData.dev && h.object.material.opacity < 0.5) continue; return h; }
   return null;
 }
 let down = null, dragging = false;
@@ -512,8 +715,9 @@ canvas.addEventListener('pointermove', (e) => {
     }
   }
   const h = pick(e), id = h && h.object.userData.dev;
+  hoverPart = h && h.object.userData.part || null;
   canvas.classList.toggle('hit', !!id);
-  if (id && id !== pinned) { setActive(id); showCard(id, e); }
+  if (id && (id !== pinned || hoverPart)) { setActive(id, id !== pinned); showCard(id, e); }
   else if (pinned) { setActive(pinned, false); showCard(pinned, null); }
   else { setActive(null); hideCard(); }
 });
@@ -544,7 +748,7 @@ addEventListener('keydown', (e) => { if (e.target && /^(INPUT|TEXTAREA|SELECT)$/
 addEventListener('keyup', (e) => { keys[e.code] = false; });
 
 // ---------- Schleife ----------
-function resize() { renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); }
+function resize() { renderer.setSize(innerWidth, innerHeight, false); if (composer) composer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; applyFov(); }
 addEventListener('resize', resize); resize();
 const v = new THREE.Vector3(), occRay = new THREE.Raycaster();
 let last = performance.now(), occI = 0;
@@ -574,9 +778,10 @@ function frame(now) {
     d.t = Math.max(0, Math.min(1, d.t + Math.sign(target - d.t) * dt / 0.9));
     const k = d.t * d.t * (3 - 2 * d.t);
     qDoor.setFromAxisAngle(d.axis, d.ang * k); d.node.quaternion.copy(d.base).multiply(qDoor);
+    renderer.shadowMap.needsUpdate = true;
   }
   applyCam();
-  renderer.render(scene, camera);
+  if (hq && composer) composer.render(); else renderer.render(scene, camera);
   drawMap();
   // Beschriftungen
   const list = Object.values(devices);
@@ -584,7 +789,7 @@ function frame(now) {
     const chk = list[occI++ % list.length];             // Verdeckung reihum pruefen
     v.copy(chk.tagPos).sub(camera.position); const dist = v.length();
     occRay.set(camera.position, v.normalize()); occRay.far = dist - 0.05;
-    const hit = occRay.intersectObjects(pickables, false).find(h => h.object.userData.dev !== chk.id && !(h.object.material.transparent && h.object.material.opacity < 0.5));
+    const hit = occRay.intersectObjects(pickables, false).find(h => h.object.visible && h.object.userData.dev !== chk.id && !(h.object.material.transparent && h.object.material.opacity < 0.5));
     chk.hidden = !!hit;
     for (const d of list) {
       v.copy(d.tagPos).project(camera);
